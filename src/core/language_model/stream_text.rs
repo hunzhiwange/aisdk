@@ -82,6 +82,8 @@ impl<M: LanguageModel> LanguageModelRequest<M> {
             headers: self.options.headers.clone(),
             body: self.options.body.clone(),
             native_tools: self.options.native_tools.clone(),
+            #[cfg(feature = "openaichatcompletions")]
+            on_chat_usage: self.options.on_chat_usage.clone(),
             ..self.options
         }));
 

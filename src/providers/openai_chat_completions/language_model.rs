@@ -4,15 +4,29 @@ use crate::core::capabilities::ModelName;
 use crate::core::client::LanguageModelClient;
 use crate::core::language_model::{
     LanguageModel, LanguageModelOptions, LanguageModelResponse, LanguageModelResponseContentType,
-    LanguageModelStreamChunk, LanguageModelStreamChunkType, ProviderStream,
+    LanguageModelStreamChunk, LanguageModelStreamChunkType, ProviderStream, Usage,
 };
 use crate::core::messages::AssistantMessage;
 use crate::core::tools::{ToolCallInfo, ToolDetails};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::providers::openai_chat_completions::OpenAIChatCompletions;
 use crate::providers::openai_chat_completions::client::{self, types};
 use async_trait::async_trait;
 use futures::StreamExt;
+
+fn append_completions(
+    results: &mut Vec<LanguageModelStreamChunk>,
+    completions: &mut Vec<LanguageModelResponseContentType>,
+    usage: &mut Option<Usage>,
+) {
+    // Usage is per request, including when a response contains several tool calls.
+    for content in completions.drain(..) {
+        results.push(LanguageModelStreamChunk::Done(AssistantMessage {
+            content,
+            usage: usage.take(),
+        }));
+    }
+}
 
 #[async_trait]
 impl<M: ModelName> LanguageModel for OpenAIChatCompletions<M> {
@@ -68,16 +82,14 @@ impl<M: ModelName> LanguageModel for OpenAIChatCompletions<M> {
     }
 
     async fn stream_text(&mut self, options: LanguageModelOptions) -> Result<ProviderStream> {
+        let usage_observer = options.on_chat_usage.clone();
         let mut options = client::ChatCompletionsOptions::for_model(
             options,
             &self.options.model,
             &self.settings,
         )?;
         options.stream = Some(true);
-        // Note: stream_options is not sent to maintain compatibility with
-        // OpenAI-compatible providers that don't support this field (e.g., Z.ai)
-        // TODO: There should be a correct way to override options for different
-        // open ai compatible providers
+        // Callers can opt in via the request body on endpoints that accept stream_options.
         self.options = options;
 
         let stream = self.send_and_stream(&self.settings.base_url).await?;
@@ -91,11 +103,21 @@ impl<M: ModelName> LanguageModel for OpenAIChatCompletions<M> {
         // Track open text / reasoning blocks so we can emit the matching End events
         let mut text_open = false;
         let mut reasoning_open = false;
+        let mut completions = Vec::new();
+        let mut latest_usage = None;
+        let mut saw_finish = false;
 
         // Map stream events to SDK stream chunks
         let stream = stream.map(move |evt_res| match evt_res {
             Ok(types::ChatCompletionsStreamEvent::Chunk(chunk)) => {
                 let mut results = Vec::new();
+                if let (Some(observer), Some(usage)) = (&usage_observer, &chunk.raw_usage) {
+                    observer(usage);
+                }
+                let usage_only = chunk.choices.is_empty() && chunk.usage.is_some();
+                if let Some(usage) = chunk.usage {
+                    latest_usage = Some(usage.into());
+                }
 
                 for choice in chunk.choices {
                     // Reasoning delta (for reasoning models like o1, DeepSeek R1)
@@ -196,7 +218,7 @@ impl<M: ModelName> LanguageModel for OpenAIChatCompletions<M> {
                     }
 
                     if let Some(finish_reason) = choice.finish_reason {
-                        let usage = chunk.usage.clone().map(|u| u.into());
+                        saw_finish = true;
 
                         match finish_reason.as_str() {
                             "stop" => {
@@ -212,10 +234,8 @@ impl<M: ModelName> LanguageModel for OpenAIChatCompletions<M> {
                                         LanguageModelStreamChunkType::TextEnd,
                                     ));
                                 }
-                                results.push(LanguageModelStreamChunk::Done(AssistantMessage {
-                                    content: LanguageModelResponseContentType::Text(String::new()),
-                                    usage,
-                                }));
+                                completions
+                                    .push(LanguageModelResponseContentType::Text(String::new()));
                             }
                             "length" => {
                                 if reasoning_open {
@@ -235,10 +255,8 @@ impl<M: ModelName> LanguageModel for OpenAIChatCompletions<M> {
                                         "max_tokens".to_string(),
                                     ),
                                 ));
-                                results.push(LanguageModelStreamChunk::Done(AssistantMessage {
-                                    content: LanguageModelResponseContentType::Text(String::new()),
-                                    usage,
-                                }));
+                                completions
+                                    .push(LanguageModelResponseContentType::Text(String::new()));
                             }
                             "tool_calls" | "function_call" => {
                                 // Send accumulated tool calls
@@ -259,21 +277,19 @@ impl<M: ModelName> LanguageModel for OpenAIChatCompletions<M> {
                                     tool_info.input(serde_json::from_str(args).unwrap_or_else(
                                         |_| serde_json::Value::Object(serde_json::Map::new()),
                                     ));
-                                    results.push(LanguageModelStreamChunk::Done(
-                                        AssistantMessage {
-                                            content: LanguageModelResponseContentType::ToolCall(
-                                                tool_info,
-                                            ),
-                                            usage: usage.clone(),
-                                        },
+                                    completions.push(LanguageModelResponseContentType::ToolCall(
+                                        tool_info,
                                     ));
                                 }
                             }
                             "content_filter" => {
-                                results.push(LanguageModelStreamChunk::Done(AssistantMessage {
-                                    content: LanguageModelResponseContentType::Text(String::new()),
-                                    usage,
-                                }));
+                                completions
+                                    .push(LanguageModelResponseContentType::Text(String::new()));
+                                append_completions(
+                                    &mut results,
+                                    &mut completions,
+                                    &mut latest_usage,
+                                );
                                 results.push(LanguageModelStreamChunk::Delta(
                                     LanguageModelStreamChunkType::Failed(
                                         "Content filtered".to_string(),
@@ -287,19 +303,41 @@ impl<M: ModelName> LanguageModel for OpenAIChatCompletions<M> {
                                         "Unknown finish_reason: {other}"
                                     )),
                                 ));
-                                results.push(LanguageModelStreamChunk::Done(AssistantMessage {
-                                    content: LanguageModelResponseContentType::Text(String::new()),
-                                    usage,
-                                }));
+                                completions
+                                    .push(LanguageModelResponseContentType::Text(String::new()));
+                                append_completions(
+                                    &mut results,
+                                    &mut completions,
+                                    &mut latest_usage,
+                                );
                             }
                         }
                     }
                 }
 
+                // A standard Chat Completions stream can report usage in a separate
+                // chunk after finish_reason. Keep deltas live and defer completion
+                // so callers that stop at Done also receive the request counters.
+                if usage_only {
+                    append_completions(&mut results, &mut completions, &mut latest_usage);
+                }
                 Ok(results)
             }
             Ok(types::ChatCompletionsStreamEvent::Open) => Ok(vec![]),
-            Ok(types::ChatCompletionsStreamEvent::Done) => Ok(vec![]),
+            Ok(types::ChatCompletionsStreamEvent::EndOfStream) if !saw_finish => {
+                Err(Error::ApiError {
+                    status_code: None,
+                    details: reqwest_eventsource::Error::StreamEnded.to_string(),
+                })
+            }
+            Ok(
+                types::ChatCompletionsStreamEvent::Done
+                | types::ChatCompletionsStreamEvent::EndOfStream,
+            ) => {
+                let mut results = Vec::new();
+                append_completions(&mut results, &mut completions, &mut latest_usage);
+                Ok(results)
+            }
             Ok(types::ChatCompletionsStreamEvent::Error(e)) => {
                 Ok(vec![LanguageModelStreamChunk::Delta(
                     LanguageModelStreamChunkType::Failed(e),
@@ -311,6 +349,10 @@ impl<M: ModelName> LanguageModel for OpenAIChatCompletions<M> {
         Ok(Box::pin(stream))
     }
 }
+
+#[cfg(test)]
+#[path = "stream_usage_tests.rs"]
+mod stream_usage_tests;
 
 #[cfg(test)]
 mod tests {

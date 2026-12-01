@@ -17,6 +17,16 @@ Changelog entries are grouped by type, with the following types:
 
 ## [Unreleased] - ReleaseDate
 
+## [0.7.4] - 2026-12-01
+
+### Fixed
+
+- Preserve Chat Completions usage reported after the finish reason and count it once per request.
+
+### Added
+
+- Allow callers to observe raw Chat Completions usage, including provider-specific cache counters.
+
 ## [0.7.3] - 2026-11-28
 
 ### Added
@@ -211,7 +221,8 @@ Changelog entries are grouped by type, with the following types:
 - Rebranded to aisdk
 
 <!-- next-url -->
-[Unreleased]: https://github.com/hunzhiwange/aisdk/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/hunzhiwange/aisdk/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/hunzhiwange/aisdk/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/hunzhiwange/aisdk/compare/v0.7.1...v0.7.3
 [0.7.2]: https://github.com/hunzhiwange/aisdk/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/hunzhiwange/aisdk/compare/v0.7.0...v0.7.1

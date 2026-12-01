@@ -38,8 +38,15 @@ pub(super) fn parse_stream_chunk_json(
             .or_insert_with(|| Value::Array(Vec::new()));
     }
 
-    serde_json::from_value(value).map_err(|e| Error::ApiError {
-        status_code: None,
-        details: format!("Invalid JSON in SSE: {e}"),
-    })
+    let raw_usage = value
+        .get("usage")
+        .filter(|usage| usage.is_object())
+        .cloned();
+    let mut chunk: ChatCompletionsStreamChunk =
+        serde_json::from_value(value).map_err(|e| Error::ApiError {
+            status_code: None,
+            details: format!("Invalid JSON in SSE: {e}"),
+        })?;
+    chunk.raw_usage = raw_usage;
+    Ok(chunk)
 }

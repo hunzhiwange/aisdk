@@ -256,7 +256,14 @@ pub struct LanguageModelOptions {
     /// provider-specific options (e.g., OpenAI's `store`, `instructions`)
     /// without modifying the SDK.
     pub body: Option<serde_json::Map<String, serde_json::Value>>,
+
+    #[cfg(feature = "openaichatcompletions")]
+    #[builder(setter(skip), default)]
+    pub(crate) on_chat_usage: Option<ChatUsageObserver>,
 }
+
+#[cfg(feature = "openaichatcompletions")]
+type ChatUsageObserver = std::sync::Arc<dyn Fn(&serde_json::Value) + Send + Sync>;
 
 impl Debug for LanguageModelOptions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -286,6 +293,16 @@ impl Debug for LanguageModelOptions {
 }
 
 impl LanguageModelOptions {
+    /// Observe the raw usage object from each Chat Completions stream snapshot.
+    /// The last snapshot represents the request total. Other protocols ignore this observer.
+    #[cfg(feature = "openaichatcompletions")]
+    pub fn observe_chat_usage(
+        &mut self,
+        observer: impl Fn(&serde_json::Value) + Send + Sync + 'static,
+    ) {
+        self.on_chat_usage = Some(std::sync::Arc::new(observer));
+    }
+
     /// Reject native declarations and history before an unsupported provider sends a request.
     #[cfg(any(
         feature = "anthropic",

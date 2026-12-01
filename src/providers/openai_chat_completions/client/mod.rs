@@ -74,6 +74,9 @@ impl<M: ModelName> LanguageModelClient for OpenAIChatCompletions<M> {
                     Ok(ChatCompletionsStreamEvent::Chunk(chunk))
                 }
             },
+            Err(reqwest_eventsource::Error::StreamEnded) => {
+                Ok(ChatCompletionsStreamEvent::EndOfStream)
+            }
             Err(e) => {
                 let status_code = match &e {
                     reqwest_eventsource::Error::InvalidStatusCode(status, _) => Some(*status),
@@ -88,6 +91,9 @@ impl<M: ModelName> LanguageModelClient for OpenAIChatCompletions<M> {
     }
 
     fn end_stream(event: &Self::StreamEvent) -> bool {
-        matches!(event, ChatCompletionsStreamEvent::Done)
+        matches!(
+            event,
+            ChatCompletionsStreamEvent::Done | ChatCompletionsStreamEvent::EndOfStream
+        )
     }
 }

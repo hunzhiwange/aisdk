@@ -351,6 +351,8 @@ pub(crate) struct ChatCompletionsStreamChunk {
     pub system_fingerprint: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<Usage>,
+    #[serde(skip)]
+    pub raw_usage: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -402,6 +404,7 @@ pub(crate) struct DeltaFunction {
 pub(crate) enum ChatCompletionsStreamEvent {
     Chunk(ChatCompletionsStreamChunk),
     Done,
+    EndOfStream,
     Error(String),
     Open,
 }
