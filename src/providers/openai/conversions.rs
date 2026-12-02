@@ -132,27 +132,28 @@ impl TryFrom<Message> for Option<types::InputItem> {
 
     fn try_from(m: Message) -> crate::Result<Self> {
         Ok(match m {
-            Message::Tool(ref tool_info) => Some(types::InputItem::Item(
-                types::MessageItem::FunctionCallOutput {
-                    id: None,
-                    type_: "function_call_output".to_string(),
-                    status: None,
-                    call_id: tool_info.tool.id.clone(),
-                    output: types::FunctionCallOutput::Text(
-                        tool_info
-                            .output
-                            .clone()
-                            .unwrap_or_else(|e| Value::String(e.to_string()))
-                            .to_string(),
-                    ),
-                },
-            )),
+            Message::Tool(tool_info) => {
+                let output = match tool_info.output {
+                    Ok(Value::String(text)) => text,
+                    Ok(value) => value.to_string(),
+                    Err(error) => error.to_string(),
+                };
+                Some(types::InputItem::Item(
+                    types::MessageItem::FunctionCallOutput {
+                        id: None,
+                        type_: "function_call_output".to_string(),
+                        status: None,
+                        call_id: tool_info.tool.id,
+                        output: types::FunctionCallOutput::Text(output),
+                    },
+                ))
+            }
             Message::Assistant(ref assistant_msg) => match assistant_msg.content {
                 LanguageModelResponseContentType::Text(ref msg) => {
                     Some(types::InputItem::Item(types::MessageItem::OutputMessage {
                         id: None,
                         type_: "message".to_string(),
-                        status: None,
+                        status: Some("completed".to_string()),
                         role: types::Role::Assistant,
                         content: vec![types::OutputContent::OutputText {
                             annotations: vec![],
@@ -172,19 +173,9 @@ impl TryFrom<Message> for Option<types::InputItem> {
                         type_: "function_call".to_string(),
                     }))
                 }
-                LanguageModelResponseContentType::Reasoning { ref content, .. } => {
-                    Some(types::InputItem::Item(types::MessageItem::Reasoning {
-                        id: None,
-                        summary: vec![types::ReasoningSummary {
-                            type_: "summary_text".to_string(),
-                            text: content.clone(),
-                        }],
-                        type_: "reasoning".to_string(),
-                        content: None,
-                        encrypted_content: None,
-                        status: None,
-                    }))
-                }
+                // The SDK keeps reasoning summaries for callers. They do not carry
+                // the provider state needed to replay a Responses reasoning item.
+                LanguageModelResponseContentType::Reasoning { .. } => None,
                 LanguageModelResponseContentType::ToolSearchCall(ref call) => {
                     validate_search(call.execution, &call.call_id)?;
                     Some(types::InputItem::Item(types::MessageItem::NativeSearch(

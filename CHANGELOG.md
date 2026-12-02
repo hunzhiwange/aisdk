@@ -17,6 +17,13 @@ Changelog entries are grouped by type, with the following types:
 
 ## [Unreleased] - ReleaseDate
 
+## [0.7.5] - 2026-12-02
+
+### Fixed
+
+- Send complete assistant text as inline OpenAI Responses history without null item IDs or empty output metadata.
+- Preserve plain-text tool results and omit reasoning summaries that have no replay state in OpenAI Responses requests.
+
 ## [0.7.4] - 2026-12-01
 
 ### Fixed
@@ -221,7 +228,8 @@ Changelog entries are grouped by type, with the following types:
 - Rebranded to aisdk
 
 <!-- next-url -->
-[Unreleased]: https://github.com/hunzhiwange/aisdk/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/hunzhiwange/aisdk/compare/v0.7.5...HEAD
+[0.7.5]: https://github.com/hunzhiwange/aisdk/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/hunzhiwange/aisdk/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/hunzhiwange/aisdk/compare/v0.7.1...v0.7.3
 [0.7.2]: https://github.com/hunzhiwange/aisdk/compare/v0.7.1...v0.7.2

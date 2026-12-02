@@ -276,4 +276,7 @@ mod native_tool_search_tests;
 mod native_tool_search_stream_tests;
 
 #[cfg(test)]
+mod responses_replay_tests;
+
+#[cfg(test)]
 mod video_model_tests;

@@ -356,8 +356,10 @@ pub(crate) enum MessageItem {
     #[serde(rename = "output")]
     OutputMessage {
         content: Vec<OutputContent>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<String>,
         role: Role,
+        #[serde(skip_serializing_if = "Option::is_none")]
         status: Option<String>,
         #[serde(rename = "type")]
         type_: String, // always "message"
@@ -450,7 +452,9 @@ pub(crate) enum ImageDetail {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum OutputContent {
     OutputText {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         annotations: Vec<OutputTextAnnotation>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         logprobs: Vec<LogProbs>,
         text: String,
     },
